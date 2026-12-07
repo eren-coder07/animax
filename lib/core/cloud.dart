@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 
@@ -259,6 +260,14 @@ Map<String, dynamic> inc([int by = 1]) => <String, dynamic>{
 const Map<String, String> serverTime = <String, String>{'.sv': 'timestamp'};
 
 /// Realtime Database over REST, scoped to [FirebaseConfig.root].
+/// One live database change from [CloudDb.listen].
+class DbEvent {
+  const DbEvent(this.type, this.path, this.data);
+  final String type; // put | patch
+  final String path; // relative to the listened path, '/' = root
+  final Object? data;
+}
+
 class CloudDb {
   CloudDb._();
   static final CloudDb I = CloudDb._();
@@ -319,6 +328,69 @@ class CloudDb {
   /// Multi-path atomic update relative to the Animax root.
   Future<void> update(Map<String, dynamic> paths) async =>
       _send('PATCH', '', body: paths);
+
+  /// Live changes under [path] (Firebase REST streaming / Server-Sent
+  /// Events): each event is `(path, data)` relative to [path] — `put`
+  /// replaces at that sub-path, `patch` merges. Reconnects on drops until
+  /// the subscription is cancelled.
+  Stream<DbEvent> listen(String path) {
+    late StreamController<DbEvent> ctl;
+    HttpClient? client;
+    bool closed = false;
+    Future<void> run() async {
+      int backoff = 1;
+      while (!closed) {
+        try {
+          client = createIoHttpClient()..idleTimeout = const Duration(seconds: 70);
+          final Uri u = await _uri(path);
+          final HttpClientRequest rq = await client!.getUrl(u);
+          rq.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
+          final HttpClientResponse rs = await rq.close();
+          if (rs.statusCode != 200) {
+            await rs.drain<void>();
+            throw CloudException('stream HTTP ${rs.statusCode}', code: '${rs.statusCode}');
+          }
+          backoff = 1;
+          String event = '';
+          await for (final String line in rs
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .timeout(const Duration(seconds: 75))) {
+            if (closed) break;
+            if (line.startsWith('event:')) {
+              event = line.substring(6).trim();
+            } else if (line.startsWith('data:')) {
+              final String raw = line.substring(5).trim();
+              if (event == 'put' || event == 'patch') {
+                final Object? j = jsonDecode(raw);
+                if (j is Map) {
+                  ctl.add(DbEvent(event, (j['path'] ?? '/').toString(), j['data']));
+                }
+              } else if (event == 'auth_revoked' || event == 'cancel') {
+                break; // reconnect with a fresh token
+              }
+            }
+          }
+        } catch (_) {
+          // fall through to reconnect
+        } finally {
+          client?.close(force: true);
+        }
+        if (closed) break;
+        await Future<void>.delayed(Duration(seconds: backoff));
+        backoff = (backoff * 2).clamp(1, 20);
+      }
+    }
+
+    ctl = StreamController<DbEvent>(
+      onListen: () => unawaited(run()),
+      onCancel: () {
+        closed = true;
+        client?.close(force: true);
+      },
+    );
+    return ctl.stream;
+  }
 
   /// Lightweight reachability check (used by the splash).
   Future<bool> ping() async {
