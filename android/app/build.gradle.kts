@@ -29,6 +29,23 @@ android {
         versionName = flutter.versionName
     }
 
+    // Two apps from one codebase: Animax itself, and «مشغّل أنيماكس», the
+    // separate player Animax requires and plays every video in
+    // (lib/main_player.dart, --dart-define=ANIMAX_PLAYER=true).
+    flavorDimensions += "role"
+    productFlavors {
+        create("app") {
+            dimension = "role"
+            applicationId = "com.animax.animax"
+            manifestPlaceholders["appLabel"] = "أنيماكس"
+        }
+        create("player") {
+            dimension = "role"
+            applicationId = "com.animax.player"
+            manifestPlaceholders["appLabel"] = "مشغّل أنيماكس"
+        }
+    }
+
     // Compress native libraries inside the APK: the universal APK carries
     // three ABIs (Flutter engine + Cronet each), and compressed it stays
     // small enough to share over chat apps (Telegram bots cap at 50 MB).
@@ -60,4 +77,6 @@ flutter {
 dependencies {
     // Offline phone-to-phone sharing (Bluetooth + Wi-Fi Direct).
     implementation("com.google.android.gms:play-services-nearby:19.3.0")
+    // FileProvider (player install + offline files shared with the player).
+    implementation("androidx.core:core:1.13.1")
 }

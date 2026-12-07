@@ -8,9 +8,11 @@ import '../core/app_state.dart';
 import '../core/app_theme.dart';
 import '../core/cloud.dart';
 import '../core/library_store.dart';
+import '../core/player_bridge.dart';
 import '../core/social.dart';
 import '../widgets/animax_logo.dart';
 import '../widgets/mb_ui.dart';
+import 'require_player_screen.dart';
 
 /// Splash with live connection steps:
 ///  1. الاتصال بالخادم — reaches the Firebase backend,
@@ -87,8 +89,16 @@ class _SplashScreenState extends State<SplashScreen>
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final bool onboarded = prefs.getBool('animax_onboarded') ?? false;
     if (!mounted) return;
-    Navigator.pushReplacementNamed(
-        context, onboarded ? '/shell' : '/onboarding');
+    final String next = onboarded ? '/shell' : '/onboarding';
+    // Animax plays nothing itself: the player app must be installed first.
+    if (PlayerBridge.required && !(await PlayerBridge.status()).ready) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+          builder: (_) => RequirePlayerScreen(next: next)));
+      return;
+    }
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(context, next);
   }
 
   @override

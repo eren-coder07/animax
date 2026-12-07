@@ -6,9 +6,11 @@ import '../core/akwam_api.dart';
 import '../core/app_state.dart';
 import '../core/app_theme.dart';
 import '../core/download_manager.dart';
+import '../core/player_bridge.dart';
 import '../widgets/mb_ui.dart';
 import 'akwam_tab.dart';
 import 'offline_player_screen.dart';
+import 'require_player_screen.dart';
 
 /// Downloads: in-progress list with progress + status, finished files with
 /// filter chips, free-space readout, empty state and suggestions.
@@ -513,7 +515,10 @@ class _DoneRow extends StatelessWidget {
         item.extraUri.isEmpty &&
         item.resultUri.isNotEmpty) {
       await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => OfflinePlayerScreen(item: item)));
+          builder: (_) => PlayerBridge.required
+              ? const ExternalPlayerRoute(route: '/offline')
+              : OfflinePlayerScreen(item: item),
+          settings: RouteSettings(arguments: item)));
       return;
     }
     await _open(context);

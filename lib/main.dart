@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 
 import 'core/app_prefs.dart';
+import 'core/player_bridge.dart';
 import 'core/app_theme.dart';
 import 'core/download_manager.dart';
 import 'core/net_quality.dart';
@@ -35,6 +36,7 @@ import 'screens/library_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/player_screen.dart';
+import 'screens/require_player_screen.dart';
 import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/splash_screen.dart';
@@ -88,7 +90,7 @@ class AnimaxApp extends StatelessWidget {
           '/details': (_) => const DetailsScreen(),
           // Video players + comic reader keep a left-to-right layout (seek
           // bars, page order) inside the Arabic RTL app.
-          '/player': (_) => const _Ltr(PlayerScreen()),
+          '/player': (_) => _play('/player', const _Ltr(PlayerScreen())),
           '/search': (_) => const SearchScreen(),
           '/catalog': (_) => const CatalogScreen(),
           '/notifications': (_) => const NotificationsScreen(),
@@ -103,11 +105,12 @@ class AnimaxApp extends StatelessWidget {
               tag: null, title: 'Popular'),
           '/hh-catalog': (_) => const HhCatalogScreen(),
           '/hh-details': (_) => const HhDetailsScreen(),
-          '/hh-player': (_) => const _Ltr(HhPlayerScreen()),
+          '/hh-player': (_) => _play('/hh-player', const _Ltr(HhPlayerScreen())),
           '/hh-search': (_) => const HhSearchScreen(),
           '/akwam-search': (_) => const AkwamSearchScreen(),
           '/akwam-details': (_) => const AkwamDetailsScreen(),
-          '/akwam-player': (_) => const _Ltr(AkwamPlayerScreen()),
+          '/akwam-player': (_) =>
+              _play('/akwam-player', const _Ltr(AkwamPlayerScreen())),
         },
         // Comic screens take constructor arguments → onGenerateRoute.
         onGenerateRoute: (RouteSettings settings) {
@@ -126,6 +129,11 @@ class AnimaxApp extends StatelessWidget {
       ),
     );
   }
+
+  /// On Android every video plays in the separate «مشغّل أنيماكس» app;
+  /// other platforms (Windows) keep the built-in players.
+  static Widget _play(String route, Widget inApp) =>
+      PlayerBridge.required ? ExternalPlayerRoute(route: route) : inApp;
 
   PageRouteBuilder<dynamic> _page(Widget page) => PageRouteBuilder<dynamic>(
         transitionDuration: const Duration(milliseconds: 260),

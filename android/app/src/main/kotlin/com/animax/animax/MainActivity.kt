@@ -6,7 +6,11 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.content.ClipData
 import android.content.Intent
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -23,6 +27,7 @@ class MainActivity : FlutterActivity() {
     private var pendingStorageResult: MethodChannel.Result? = null
     private var pendingNearbyResult: MethodChannel.Result? = null
     private var pendingImageResult: MethodChannel.Result? = null
+    private var pendingPlayerResult: MethodChannel.Result? = null
     private var nearby: NearbyHelper? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private val main = Handler(Looper.getMainLooper())
@@ -264,6 +269,27 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    // ----- Separate player app («مشغّل أنيماكس») -----
+                    "playerStatus" -> result.success(playerStatus())
+                    "installPlayer" -> installPlayer(result)
+                    "launchPlayer" -> launchPlayer(
+                        call.argument<String>("payload") ?: "",
+                        call.argument<String>("grantUri") ?: "",
+                        result
+                    )
+                    "getLaunchPayload" -> result.success(launchPayload())
+                    "finishWithResult" -> {
+                        setResult(RESULT_OK, Intent().putExtra("result", call.argument<String>("result") ?: ""))
+                        result.success(true)
+                        finish()
+                    }
+                    "openMainApp" -> {
+                        val i = packageManager.getLaunchIntentForPackage(APP_PKG)
+                        if (i == null) result.success(false) else {
+                            startActivity(i)
+                            result.success(true)
+                        }
+                    }
                     "trafficBytes" -> {
                         // Cumulative bytes this app sent + received since boot
                         // (monthly data budget, data_budget.dart).
@@ -313,6 +339,96 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    // ------------------------------------------------------------------
+    // Separate player app. Animax (com.animax.animax) refuses to run until
+    // com.animax.player is installed, signed with the same key and at least
+    // as new; every video is played there via an explicit PLAY intent.
+    // ------------------------------------------------------------------
+
+    private fun versionOf(pkg: String): Long {
+        val pi = packageManager.getPackageInfo(pkg, 0)
+        @Suppress("DEPRECATION")
+        return if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+    }
+
+    private fun sameSigner(other: String): Boolean = try {
+        packageManager.checkSignatures(packageName, other) == PackageManager.SIGNATURE_MATCH
+    } catch (_: Exception) { false }
+
+    private fun playerStatus(): Map<String, Boolean> {
+        val installed = try { packageManager.getPackageInfo(PLAYER_PKG, 0); true } catch (_: Exception) { false }
+        val bundled = try { assets.open(BUNDLED_APK).close(); true } catch (_: Exception) { false }
+        // Split-per-ABI builds add 1000 × ABI to the version code.
+        val upToDate = installed && try { versionOf(PLAYER_PKG) % 1000 >= versionOf(packageName) % 1000 } catch (_: Exception) { false }
+        return mapOf(
+            "installed" to installed,
+            "signatureOk" to (installed && sameSigner(PLAYER_PKG)),
+            "upToDate" to upToDate,
+            "bundled" to bundled
+        )
+    }
+
+    /** "installer" (system installer opened), "permission" (user must allow
+     *  installs from Animax first), "missing" (not bundled) or "error". */
+    private fun installPlayer(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                result.success("permission")
+            } catch (_: Exception) { result.success("error") }
+            return
+        }
+        Thread {
+            val out = try {
+                val f = File(cacheDir, "player/animax_player.apk")
+                f.parentFile?.mkdirs()
+                assets.open(BUNDLED_APK).use { inp -> f.outputStream().use { inp.copyTo(it) } }
+                val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+                val i = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                main.post { try { startActivity(i) } catch (_: Exception) {} }
+                "installer"
+            } catch (e: java.io.FileNotFoundException) { "missing" } catch (_: Exception) { "error" }
+            main.post { result.success(out) }
+        }.start()
+    }
+
+    private fun launchPlayer(payload: String, grant: String, result: MethodChannel.Result) {
+        if (pendingPlayerResult != null) { result.success(null); return }
+        if (!sameSigner(PLAYER_PKG)) { result.error("player", "not genuine", null); return }
+        val i = Intent(PLAY_ACTION).setPackage(PLAYER_PKG).putExtra("payload", payload)
+        if (grant.isNotEmpty()) {
+            try {
+                val uri = if (grant.startsWith("content://")) Uri.parse(grant)
+                    else FileProvider.getUriForFile(this, "$packageName.files", File(grant))
+                i.putExtra("grantedUri", uri.toString())
+                i.clipData = ClipData.newRawUri("", uri)
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {}
+        }
+        pendingPlayerResult = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, 4715)
+        } catch (e: Exception) {
+            pendingPlayerResult = null
+            result.error("player", e.message ?: "launch failed", null)
+        }
+    }
+
+    /** Player side: the request, only when it really comes from Animax. */
+    private fun launchPayload(): Map<String, String>? {
+        val it = intent ?: return null
+        if (it.action != PLAY_ACTION) return null
+        val caller = callingActivity?.packageName ?: return null
+        if (caller != APP_PKG || !sameSigner(APP_PKG)) return null
+        return mapOf(
+            "payload" to (it.getStringExtra("payload") ?: ""),
+            "grantedUri" to (it.getStringExtra("grantedUri") ?: "")
+        )
     }
 
     /** Runtime permissions Nearby Connections needs on this Android version. */
@@ -372,6 +488,12 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4715) {
+            val r = pendingPlayerResult ?: return
+            pendingPlayerResult = null
+            r.success(if (resultCode == RESULT_OK) data?.getStringExtra("result") else null)
+            return
+        }
         if (requestCode != 4714) return
         val r = pendingImageResult ?: return
         pendingImageResult = null
@@ -395,6 +517,13 @@ class MainActivity : FlutterActivity() {
         try { stopService(Intent(this, AudioKeepService::class.java)) } catch (_: Exception) {}
         wakeLock?.let { if (it.isHeld) it.release() }
         super.onDestroy()
+    }
+
+    companion object {
+        const val APP_PKG = "com.animax.animax"
+        const val PLAYER_PKG = "com.animax.player"
+        const val PLAY_ACTION = "com.animax.player.PLAY"
+        const val BUNDLED_APK = "animax_player.apk"
     }
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: Configuration) {

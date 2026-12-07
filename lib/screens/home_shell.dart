@@ -40,7 +40,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _maybeShowWhatsNew() async {
-    const String version = '2.8.0';
+    const String version = '2.9.0';
     if (AppPrefs.I.lastSeenVersion == version) return;
     await showDialog<void>(
       context: context,
@@ -381,9 +381,9 @@ class WhatsNewDialog extends StatelessWidget {
   final String version;
 
   static const List<String> highlights = <String>[
-    '⏭️ «تخطي المقدمة» في مسلسلات أكوام — يكتشفها التطبيق بنفسه بدون فك تشفير الفيديو',
-    '📶 جودة تلقائية متكيّفة لملفات MP4 — تتبدّل بسلاسة عند تغيّر سرعة الإنترنت',
-    '🔎 ابحث بالمشهد: صورة شاشة ← اسم الأنمي والحلقة والثانية ← تشغيل فوري',
+    '🎬 «مشغّل أنيماكس»: تطبيق تشغيل مستقل يعرض كل الأفلام والحلقات والتحميلات',
+    '🔐 يتحقق أنيماكس والمشغّل من توقيع بعضهما — لا تعمل نسخة مزيفة من أي منهما',
+    '🔄 تقدّم المشاهدة والتحميلات واستهلاك البيانات تعود إلى أنيماكس تلقائيًا بعد المشاهدة',
   ];
 
   @override

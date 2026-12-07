@@ -466,7 +466,32 @@ class DownloadManager extends ChangeNotifier {
     return _enqueue(it);
   }
 
+  /// Player app: downloads are not run there but handed back to Animax
+  /// (which owns the Downloads screen and storage) when the player closes.
+  bool handOff = false;
+  final List<DownloadItem> handedOff = <DownloadItem>[];
+
+  /// Animax: queues a download the player app asked for.
+  Future<DownloadItem?> adoptHandoff(Map<String, dynamic> j) async {
+    await load();
+    final DownloadItem src = DownloadItem.fromJson(j);
+    if (src.source != 'url') {
+      return addResolvable(
+          source: src.source, ref: src.ref, title: src.title,
+          subtitle: src.subtitle, poster: src.poster);
+    }
+    if (src.url.isEmpty) return null;
+    return addVideo(
+        title: src.title, subtitle: src.subtitle, poster: src.poster,
+        url: src.url, headers: src.headers, isHls: src.isHls);
+  }
+
   Future<DownloadItem> _enqueue(DownloadItem it) async {
+    if (handOff) {
+      if (!handedOff.any((DownloadItem d) => d.key == it.key)) handedOff.add(it);
+      notifyListeners();
+      return it;
+    }
     await _ensureStorage();
     _items.insert(0, it);
     _changed(persist: true);

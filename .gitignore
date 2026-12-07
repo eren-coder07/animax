@@ -55,3 +55,6 @@ android/app/build/
 
 # Windows packaging output
 /dist/
+
+# Player APK bundled into Animax at build time (scripts/build_android.sh)
+android/app/src/app/assets/animax_player.apk

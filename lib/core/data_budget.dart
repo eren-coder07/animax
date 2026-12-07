@@ -119,6 +119,16 @@ class DataBudget extends ChangeNotifier {
     if (wasNear != nearLimit || wasOver != over || enabled) notifyListeners();
   }
 
+  /// Mobile data the separate player app used while playing (it counts its
+  /// own traffic, which Android bills to its own uid).
+  void addUsage(int bytes) {
+    if (bytes <= 0) return;
+    usedBytes += bytes;
+    unawaited(_sp?.setString(_prefKey,
+        jsonEncode(<String, dynamic>{'month': _month, 'used': usedBytes, 'last': _lastTotal})));
+    notifyListeners();
+  }
+
   void resetMonth() {
     usedBytes = 0;
     overrideThisSession = false;
